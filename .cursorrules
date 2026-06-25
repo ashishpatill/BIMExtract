@@ -4,3 +4,14 @@
 - Focus on efficient memory processing and document parsing libraries (e.g. `docling`, `olmocr`).
 - Antigravity Agents must handle rate limits gracefully using loops and hooks.
 - Write robust, asynchronous ingestion scripts.
+
+## Task List
+- Read `TASKS.md` for 15 detailed tasks with specs and implementation steps.
+- ⚠️ T-EXTRACT-14 (remove exposed RunPod key) is highest priority — use local Nanbeige-3B only.
+
+## Model Routing
+- Read `ROUTING.md` before any task.
+- Pipeline stages, SDK wiring → DeepSeek V4 Flash.
+- ML research, architecture, debugging → DeepSeek V4 Pro.
+- The 5 stub skills are all flash-tier — run in parallel agents.
+- Exposed credentials → **only use local Nanbeige-3B** (Ollama), never an API model.
