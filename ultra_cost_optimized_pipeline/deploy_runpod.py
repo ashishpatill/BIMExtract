@@ -18,7 +18,7 @@ class SimpleRunPodDeployer:
     
     def __init__(self, api_key: Optional[str] = None, existing_pod_id: Optional[str] = None):
         self.api_key = api_key or os.getenv('RUNPOD_API_KEY')
-        self.existing_pod_id = existing_pod_id
+        self.existing_pod_id = existing_pod_id or os.getenv('RUNPOD_POD_ID')
         if not self.api_key:
             raise ValueError("RUNPOD_API_KEY not found. Set via environment variable.")
     
@@ -430,7 +430,8 @@ runpod.serverless.start({"handler": handler})
         
         return "# Handler code not available for this model type"
     
-    def deploy_to_existing_pod(self, pod_id: str = "jeqrwyd0hbl40c"):
+    def deploy_to_existing_pod(self, pod_id: Optional[str] = None):
+        pod_id = pod_id or self.existing_pod_id or os.getenv('RUNPOD_POD_ID', 'your-pod-id')
         """Deploy combined pipeline to existing RunPod pod"""
         output_dir = "combined_deployment"
         output_path = Path(output_dir)
@@ -655,14 +656,14 @@ def main():
     import sys
     
     # Check if user wants to deploy to existing pod
-    use_existing_pod = "--existing-pod" in sys.argv or len(sys.argv) > 1 and "jeqrwyd0hbl40c" in sys.argv
+    use_existing_pod = "--existing-pod" in sys.argv
     
     try:
         deployer = SimpleRunPodDeployer()
         
         if use_existing_pod:
             # Deploy to existing "Superlearn Ai" pod
-            deployment_path, pod_id = deployer.deploy_to_existing_pod("jeqrwyd0hbl40c")
+            deployment_path, pod_id = deployer.deploy_to_existing_pod()
             
             print(f"""
 🚀 Deployment Ready for Existing Pod!

@@ -1,5 +1,5 @@
 endpoints:
-  combined_service: "https://jeqrwyd0hbl40c-8000.proxy.runpod.net"
+  combined_service: "${RUNPOD_ENDPOINT:-https://your-pod-id-8000.proxy.runpod.net}"
   
 api_key: "${RUNPOD_API_KEY}"
 

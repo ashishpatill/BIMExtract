@@ -10,8 +10,10 @@ import base64
 import time
 from pathlib import Path
 
-# Configuration
-RUNPOD_ENDPOINT = "https://jeqrwyd0hbl40c-8000.proxy.runpod.net"
+import os
+
+# Configuration — set RUNPOD_ENDPOINT env var or replace below
+RUNPOD_ENDPOINT = os.getenv('RUNPOD_ENDPOINT', 'https://your-pod-id-8000.proxy.runpod.net')
 RUNSYNC_URL = f"{RUNPOD_ENDPOINT}/runsync"
 
 def test_qwen3_service():
