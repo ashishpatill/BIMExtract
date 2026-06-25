@@ -1,0 +1,70 @@
+[project]
+name = "bimextract"
+version = "0.1.0"
+description = "BIMExtract — Document ingestion & preprocessing pipeline (VLM, OCR, layout analysis)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+    # Core ML
+    "torch>=2.1.0",
+    "transformers>=4.36.0",
+    "accelerate>=0.25.0",
+    "Pillow>=10.0.0",
+    "opencv-python>=4.8.0",
+    # Document parsing
+    "pdf2image>=1.17.0",
+    "pypdf>=4.0.0",
+    "pydantic>=2.5.0",
+    # Skills layer
+    "pydantic>=2.5.0",
+    "httpx>=0.25.0",
+    # Vector store
+    "pymilvus>=2.6.0",
+    # Vectorless search
+    "tantivy>=0.26.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.1.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.5.0",
+    "mypy>=1.7.0",
+]
+ultra = [
+    "paddlepaddle>=2.5.2",
+    "paddleocr>=2.7.3",
+    "nougat-ocr>=0.1.17",
+    "layoutparser[layoutmodels,tesseract,ocr]>=0.3.4",
+    "llama-cpp-python>=0.2.20",
+    "sentence-transformers>=2.2.2",
+    "langchain>=0.1.0",
+    "langchain-community>=0.0.10",
+    "langchain-core>=0.1.0",
+    "bitsandbytes>=0.41.0",
+    "redis>=5.0.0",
+    "celery>=5.3.0",
+    "fastapi>=0.104.0",
+    "uvicorn>=0.24.0",
+]
+runpod = [
+    "runpod>=1.7.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["src*", "skills*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
