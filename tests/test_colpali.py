@@ -34,7 +34,6 @@ def test_colpali_init_custom():
 
 def test_colpali_lazy_init_fails_without_deps():
     encoder = ColPaliEncoder()
-    import sys
     # Simulate missing colpali by checking ImportError is raised
     with pytest.raises(ImportError, match="colpali not installed"):
         encoder._lazy_init()
