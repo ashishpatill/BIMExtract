@@ -1,12 +1,14 @@
 """BIMExtract ingestion FastAPI server (T-ROOT-2).
 
 Exposes the ingestion skills as async pipeline jobs (with status polling that
-the BIMAgent `BIMExtractSkill` expects) and the four research modules
-(SLT/LGAP parsers, SuperRAG graph, Auto-RAG, MDocAgent) as direct endpoints.
+the BIMAgent `BIMExtractSkill` and BIMWeb `BIMExtractClient` expect) and the
+four research modules (SLT/LGAP parsers, SuperRAG graph, Auto-RAG, MDocAgent)
+as direct endpoints.
 
 Endpoints
 ---------
 - GET  /health
+- GET  /metrics
 - POST /pipeline/{name}          trigger a job (ingest | page-index | enrich)
 - GET  /pipeline/{name}/{job_id}/status   poll job status
 - POST /parsers/parse            auto-detect + parse SLT/LGAP text
@@ -31,7 +33,8 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -39,11 +42,15 @@ from skills import SkillRegistry  # noqa: E402
 from src.agents import MDocCoordinator  # noqa: E402
 from src.auto_rag import AutoRAGOrchestrator  # noqa: E402
 from src.graph import SuperRAGBuilder, SuperRAGGraph, SuperRAGSearcher  # noqa: E402
+from src.monitoring.metrics import PipelineMetrics  # noqa: E402
 from src.parsers import auto_route  # noqa: E402
 from src.parsers.lgap_parser import LGAPGraph  # noqa: E402
 from src.parsers.slt_parser import SLTNode  # noqa: E402
+from src.pipeline.ingest_runner import run_ingest_pipeline, run_single_stage  # noqa: E402
+from src.pipeline.runtime import get_runtime_capabilities  # noqa: E402
+from src.pipeline.system_checks import get_system_status  # noqa: E402
 
-app = FastAPI(title="BIMExtract", version="0.1.0", description="Document Ingestion Agent")
+app = FastAPI(title="BIMExtract", version="0.2.0", description="Document Ingestion Agent")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,22 +58,29 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-memory job store (sufficient for single-node demo).
 _JOBS: dict[str, dict[str, Any]] = {}
-
-
-# --- shared models ---
+_METRICS = PipelineMetrics()
+_TERMINAL_STATUSES = frozenset({"completed", "ready", "failed", "error", "cancelled"})
 
 
 class PipelineRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     doc_path: str = ""
+    file_url: str = ""
     text_content: str = ""
     output_dir: str = "./output"
+    document_id: str | int | None = None
+    index_to_bimindex: bool = True
     payload: dict[str, Any] = Field(default_factory=dict)
+
+    def resolved_doc_path(self) -> str:
+        return self.doc_path or self.file_url or ""
 
 
 class ParseRequest(BaseModel):
     text: str
+    format: str | None = None
 
 
 class GraphBuildRequest(BaseModel):
@@ -93,52 +107,84 @@ class MDocRequest(BaseModel):
     context: str | list[dict[str, Any]] = ""
 
 
-# --- pipeline job helpers ---
+def _set_job_status(job_id: str, status: str) -> None:
+    job = _JOBS.get(job_id)
+    if job is not None:
+        job["status"] = status
+        job["updated_at"] = time.time()
 
 
 async def _run_pipeline_job(job_id: str, name: str, req: PipelineRequest) -> None:
     """Execute a pipeline stage asynchronously and update the job store."""
     job = _JOBS[job_id]
+    started = time.time()
+
+    def on_status(status: str) -> None:
+        _set_job_status(job_id, status)
+
     try:
         if name == "ingest":
-            skill = SkillRegistry().get("vlm_ingestion")
-            data = {"doc_path": req.doc_path or "/tmp/demo.pdf", "output_dir": req.output_dir}
-            result = skill.run(data)
+            _set_job_status(job_id, "parsing")
+            result = await run_ingest_pipeline(
+                doc_path=req.resolved_doc_path(),
+                text_content=req.text_content,
+                output_dir=req.output_dir,
+                payload=req.payload,
+                on_status=on_status,
+                index_to_bimindex=req.index_to_bimindex,
+                bimindex_url=os.getenv("BIMINDEX_URL"),
+            )
+            chunk_count = int(result.get("chunk_count") or len(result.get("chunks") or []))
             job["result"] = result
-        elif name == "page-index":
-            skill = SkillRegistry().get("page_index_navigation")
-            ingested = req.payload.get("ingested_data") or {
-                "text_content": req.text_content or "Line one.\nLine two.\nLine three.",
-                "metadata": {"source": req.doc_path or "demo.pdf"},
-            }
-            result = skill.run({"ingested_data": ingested})
+            job["chunks"] = chunk_count
+            job["chunk_count"] = chunk_count
+            job["indexed"] = result.get("indexed", 0)
+            job["status"] = "ready"
+        elif name in {"page-index", "enrich"}:
+            _set_job_status(job_id, "running")
+            result = await run_single_stage(
+                name,
+                doc_path=req.resolved_doc_path(),
+                text_content=req.text_content,
+                output_dir=req.output_dir,
+                payload=req.payload,
+            )
+            chunk_count = int(result.get("chunk_count") or len(result.get("chunks") or result.get("enriched_chunks") or []))
             job["result"] = result
-        elif name == "enrich":
-            skill = SkillRegistry().get("contextual_enrichment")
-            tree_data = req.payload.get("tree_data") or {
-                "root": "document",
-                "metadata": {"source": req.doc_path or "demo.pdf"},
-                "children": [{"id": "node_0", "content": req.text_content or "Sample chunk"}],
-            }
-            result = skill.run({"tree_data": tree_data})
-            job["result"] = result
+            job["chunks"] = chunk_count
+            job["chunk_count"] = chunk_count
+            job["status"] = "completed"
         else:
             job["status"] = "failed"
             job["error"] = f"Unknown pipeline '{name}'"
+            _METRICS.record_error(name, "unknown_pipeline")
             return
-        job["status"] = "completed"
+
         job["completed_at"] = time.time()
-    except Exception as e:  # noqa: BLE001
+        _METRICS.record_latency(name, time.time() - started)
+        _METRICS.increment_counter("documents_processed")
+    except Exception as exc:  # noqa: BLE001
         job["status"] = "failed"
-        job["error"] = str(e)
-
-
-# --- endpoints ---
+        job["error"] = str(exc)
+        job["completed_at"] = time.time()
+        _METRICS.record_error(name, type(exc).__name__)
 
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "bimextract"}
+    system = get_system_status()
+    runtime = get_runtime_capabilities()
+    return {
+        "status": "ok",
+        "service": "bimextract",
+        "system": system,
+        "runtime": runtime,
+    }
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+async def metrics():
+    return _METRICS.to_prometheus()
 
 
 @app.get("/skills")
@@ -152,21 +198,28 @@ async def list_skills():
 async def trigger_pipeline(name: str, req: PipelineRequest):
     """Trigger an ingestion pipeline job. Returns job_id + status_url for polling."""
     if name not in {"ingest", "page-index", "enrich"}:
-        raise HTTPException(status_code=400, detail=f"Unknown pipeline '{name}'. Use: ingest, page-index, enrich")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown pipeline '{name}'. Use: ingest, page-index, enrich",
+        )
+
     job_id = uuid.uuid4().hex[:12]
     _JOBS[job_id] = {
         "job_id": job_id,
         "pipeline": name,
-        "status": "running",
+        "status": "queued",
         "created_at": time.time(),
+        "updated_at": time.time(),
         "result": None,
         "error": None,
+        "chunks": None,
+        "chunk_count": None,
     }
     asyncio.create_task(_run_pipeline_job(job_id, name, req))
     return {
         "job_id": job_id,
         "status_url": f"/pipeline/{name}/{job_id}/status",
-        "status": "running",
+        "status": "queued",
     }
 
 
@@ -175,6 +228,8 @@ async def pipeline_status(name: str, job_id: str):
     job = _JOBS.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    if job.get("pipeline") != name:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found for pipeline '{name}'")
     return job
 
 
@@ -188,8 +243,8 @@ async def parse(req: ParseRequest):
         if isinstance(result, LGAPGraph):
             return {"format": "lgap", "graph": result.to_dict()}
         raise HTTPException(status_code=500, detail="Unknown parse result type")
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/graph/build")
@@ -215,18 +270,18 @@ async def graph_search(req: GraphSearchRequest):
     """Attention-weighted, layout-aware search over a SuperRAG graph."""
     graph = SuperRAGGraph.from_dict(req.graph)
     results = SuperRAGSearcher().search(
-        req.query, graph, k=req.k, expand_context=req.expand_context, context_depth=req.context_depth
+        req.query,
+        graph,
+        k=req.k,
+        expand_context=req.expand_context,
+        context_depth=req.context_depth,
     )
     return {"query": req.query, "results": results, "total": len(results)}
 
 
 @app.post("/auto-rag/run")
 async def auto_rag_run(req: AutoRAGRequest):
-    """Run the Auto-RAG classify -> strategy -> self-eval -> fallback loop.
-
-    Uses an in-process executor that returns the supplied context, so callers
-    can see the full attempt trace without an external extraction backend.
-    """
+    """Run the Auto-RAG classify -> strategy -> self-eval -> fallback loop."""
     orch = AutoRAGOrchestrator()
 
     def execute(strategy):
