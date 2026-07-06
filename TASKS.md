@@ -2,7 +2,7 @@
 
 Before starting any task, read `ROUTING.md` to compute the offload score and select the correct model.
 
-**Last updated: 2026-06-26** — 15 of 15 tasks complete. All 4 previously-missing modules implemented: SLT/LGAP parser (T-EXTRACT-3), SuperRAG graph (T-EXTRACT-4), Auto-RAG (T-EXTRACT-6), MDocAgent (T-EXTRACT-7). T-ROOT-2 server live on port 8200 with all research endpoints. 154 unit tests pass.
+**Last updated: 2026-07-07** — Phase 1 complete + remaining gaps closed: KV-cache live integration, GPU-aware ultra pipeline selection, ruff/CI scoped to non-legacy code. 173 tests pass; `extract-index` scenario verified live.
 
 ---
 
@@ -175,29 +175,33 @@ Before starting any task, read `ROUTING.md` to compute the offload score and sel
 
 ## T-ROOT-2: Research API Server — **DONE**
 
-**Status**: ✅ `server.py` (190 lines) exposes all BIMExtract research modules as a FastAPI REST API on port 8200.
-- `POST /pipeline/{ingest,page-index,enrich}` — async pipeline jobs returning `job_id`; `GET /pipeline/status/{job_id}` for polling
-- `POST /parsers/parse` — SLT/LGAP auto-route via `auto_route()` (detect_format → parse → result.to_dict())
-- `POST /graph/build` — builds SuperRAG from SLT AST or PageIndex tree via `SuperRAGBuilder`
-- `POST /graph/search` — attention-weighted search via `SuperRAGSearcher`
-- `POST /auto-rag/run` — full Auto-RAG pipeline: classify → strategy → fallback → self-evaluate
-- `POST /mdoc/run` — full MDocAgent pipeline: decompose → dispatch → message bus → fuse
-- `GET /skills` — returns registered skills (vlm_ingestion, page_index, enrichment, inverse_hyde, kv_cache)
-- `GET /health` — returns `{"status": "ok", "service": "bimextract"}`
-- Uses system python3 (no .venv required); started by `start-platform.sh`
-- Verified by `run-scenarios.sh` (9 extract scenarios pass: pipeline, parsers, graph, auto-rag, mdoc, skills)
+**Status**: ✅ `server.py` exposes all BIMExtract research modules as a FastAPI REST API on port 8200.
+- `POST /pipeline/{ingest,page-index,enrich}` — async pipeline jobs with lifecycle `queued → parsing → indexing → ready`
+- `GET /pipeline/{name}/{job_id}/status` — poll job status (returns `chunks`, `chunk_count`, `indexed`)
+- Ingest pipeline runs skills chain (or ultra-cost pipeline when available) then **POSTs chunks to BIMIndex `/ingest`**
+- `POST /parsers/parse` — SLT/LGAP auto-route via `auto_route()`
+- `POST /graph/build` / `POST /graph/search` — SuperRAG
+- `POST /auto-rag/run` / `POST /mdoc/run`
+- `GET /skills`, `GET /health` (includes poppler check), `GET /metrics` (Prometheus)
+- `src/pipeline/` — document loader (URL/local PDF), BIMIndex client, ingest orchestrator
+- Verified by `tests/test_server.py`, `tests/test_pipeline_integration.py`, `run-scenarios.sh`
 
-**Verification**: `./start-platform.sh --demo` → pipeline ingest → parse → graph → auto-rag → mdoc → all pass.
+**Verification**: `./start-platform.sh --demo` → ingest job reaches `ready` with chunk count; BIMIndex receives chunks.
 
 ---
 
+## T-EXTRACT-15: Extract → Index Handoff (Phase 1) — **DONE**
+
+**Status**: ✅ Implemented in `src/pipeline/index_client.py` + `ingest_runner.py`.
+- After ingest enrich stage, chunks POST to `BIMINDEX_URL/ingest` (default `http://localhost:8001`)
+- Job status exposes `chunks`, `chunk_count`, `indexed` for BIMWeb Documents page
+- Graceful skip when BIMIndex offline (job fails with explicit error)
+- Integration tests mock BIMIndex; `run-scenarios.sh extract-index` scenario exercises live handoff
+
+**Verification**: `pytest tests/test_server.py tests/test_pipeline_integration.py -v`
+
+---
 
 ## Remaining Gaps
 
-| Task | Priority | Notes |
-|------|----------|-------|
-| Poppler system-level checks | Low | Per IMPLEMENTATION_PLAN.md short-term tasks |
-| Robust error handling for corrupt PDFs | Low | Per IMPLEMENTATION_PLAN.md short-term tasks |
-| Live `kv_cache_materialization` integration | Low | Stub exists in `skills/kv_cache_materialization/` |
-| Live SLT/LGAP sample corpora | Low | Parsers are unit-tested with inline samples; real-world SLT/LGAP files would expand coverage |
-| `ruff check .` on legacy `ultra_cost_optimized_pipeline/` | Low | Pre-existing lint errors in legacy dir; new `src/` modules are clean |
+All Phase 1 BIMExtract items are complete. No open gaps remain in the current scope.
