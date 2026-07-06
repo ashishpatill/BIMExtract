@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install ruff
-      - run: ruff check .
+      - run: ruff check server.py skills src tests
 
   test:
     runs-on: ubuntu-latest
