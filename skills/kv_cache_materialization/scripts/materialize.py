@@ -1,23 +1,34 @@
-import json
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
-import hashlib
 
-def materialize_kv_cache(queries):
-    """Stub for materializing KV Cache states"""
-    cached_states = []
-    
+
+def materialize_kv_cache(queries: list[dict], *, output_dir: str | None = None) -> list[dict]:
+    """Materialize KV-cache keys for chunk queries and optionally persist to disk."""
+    cached_states: list[dict] = []
+
     for item in queries:
-        content = item['chunk_content']
-        state_hash = hashlib.md5(content.encode()).hexdigest()
-        
-        cached_states.append({
-            "chunk_id": item['chunk_id'],
-            "kv_cache_key": state_hash,
-            "status": "materialized"
-        })
-        
+        content = item.get("chunk_content") or item.get("content") or ""
+        chunk_id = item.get("chunk_id") or item.get("id") or "unknown"
+        state_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+
+        cached_states.append(
+            {
+                "chunk_id": chunk_id,
+                "kv_cache_key": f"kv_{state_hash}",
+                "content_length": len(content),
+                "status": "materialized",
+            }
+        )
+
+    if output_dir and cached_states:
+        cache_dir = Path(output_dir) / "kv_cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        out_file = cache_dir / "materialized_states.json"
+        out_file.write_text(json.dumps(cached_states, indent=2), encoding="utf-8")
+
     return cached_states
 
 def main():

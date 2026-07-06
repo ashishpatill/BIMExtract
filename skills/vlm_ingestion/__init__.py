@@ -42,7 +42,6 @@ class VLMIngestionSkill(BaseSkill):
         logger.info("Executing VLM ingestion for: %s", input_data.doc_path)
         logger.info("Output directory: %s", input_data.output_dir)
 
-        import os
         from pathlib import Path
 
         doc_name = Path(input_data.doc_path).name

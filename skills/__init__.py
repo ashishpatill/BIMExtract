@@ -41,7 +41,6 @@ class SkillRegistry:
     def discover(self, package_path: str | None = None) -> None:
         if package_path is None:
             package_path = str(Path(__file__).parent)
-        package_name = Path(package_path).name
 
         for mod_info in pkgutil.iter_modules([package_path]):
             if mod_info.name == "base" or mod_info.name.startswith("_"):

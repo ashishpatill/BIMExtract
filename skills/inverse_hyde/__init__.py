@@ -37,7 +37,6 @@ class InverseHyDESkill(BaseSkill):
         logger.info("Generating synthetic queries for %d chunks", len(input_data.chunks))
 
         from skills.inverse_hyde.scripts.generate import generate_synthetic_queries
-        import asyncio
 
-        queries = asyncio.run(generate_synthetic_queries(input_data.chunks))
+        queries = generate_synthetic_queries(input_data.chunks)
         return InverseHyDEOutput(synthetic_queries=queries)
