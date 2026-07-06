@@ -1,10 +1,7 @@
 """Quality monitoring metrics for extraction pipeline."""
 
 import time
-import json
-from pathlib import Path
 from collections import defaultdict
-from typing import Optional
 
 
 class PipelineMetrics:

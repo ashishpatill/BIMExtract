@@ -1,10 +1,8 @@
 """Knowledge distillation from ColQwen2.5 teacher to smaller student model."""
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
-from typing import Optional
 
 
 class DistillationTrainer:

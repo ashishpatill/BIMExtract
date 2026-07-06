@@ -1,8 +1,6 @@
 """HPC-ColPali for vision-language embedding of document pages."""
 
-import os
 from pathlib import Path
-from typing import Optional
 
 
 class ColPaliEncoder:

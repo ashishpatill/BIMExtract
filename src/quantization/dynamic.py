@@ -2,7 +2,6 @@
 
 import torch
 import torch.quantization as quant
-from typing import Optional
 
 
 def apply_dynamic_quantization(model, dtype: torch.dtype = torch.qint8):
