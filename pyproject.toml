@@ -6,6 +6,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
 dependencies = [
+    # API server
+    "fastapi>=0.104.0",
+    "uvicorn>=0.24.0",
+    "httpx>=0.25.0",
     # Core ML
     "torch>=2.1.0",
     "transformers>=4.36.0",
@@ -16,9 +20,6 @@ dependencies = [
     "pdf2image>=1.17.0",
     "pypdf>=4.0.0",
     "pydantic>=2.5.0",
-    # Skills layer
-    "pydantic>=2.5.0",
-    "httpx>=0.25.0",
     # Vector store
     "pymilvus>=2.6.0",
     # Vectorless search
@@ -68,3 +69,6 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = [
+    "ultra_cost_optimized_pipeline",
+]
